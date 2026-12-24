@@ -1,0 +1,13 @@
+.todo-panel-count { font-weight: bold; margin-left: 2px; margin-right: 4px; }
+.todo-panel-content { width: 380px; padding: 8px 14px; spacing: 8px; }
+.todo-panel-entry { padding: 7px 10px; border-radius: 8px; }
+.todo-panel-scroll { max-height: 480px; }
+.todo-panel-list { spacing: 2px; }
+.todo-panel-row { spacing: 4px; padding: 2px; border-radius: 8px; }
+.todo-panel-row:hover { background-color: rgba(128, 128, 128, 0.15); }
+.todo-panel-button { padding: 6px; border-radius: 6px; }
+.todo-panel-button:hover, .todo-panel-button:focus { background-color: rgba(128, 128, 128, 0.35); }
+.todo-panel-text { padding: 4px 2px; }
+.todo-panel-done { color: #8b949e; text-decoration: line-through; }
+.todo-panel-muted { color: #8b949e; padding: 4px 2px; }
+.todo-panel-error { color: #f85149; }
