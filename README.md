@@ -1,7 +1,7 @@
 # todo-panel
 
 A small todo list in the GNOME top bar (GNOME Shell 46). The bar shows how many notes are still open; click it to
-add, edit, tick off and delete them.
+add, edit, reorder, tick off and delete them.
 
 ## Install
 
@@ -18,6 +18,8 @@ and back in.
 - **Add:** open the menu, type, Enter. New notes go on top.
 - **Edit:** click the pencil. Enter saves, Esc cancels, and closing the menu or clicking another button also saves.
   Clearing the text does not delete the note; it keeps its old text.
+- **Reorder:** drag a note by its handle or its text. Hold it near the top or bottom edge to scroll a long list; Esc
+  puts it back. Done notes stay below the open ones, so a note only moves among notes with the same state.
 - **Done:** click the checkbox. Done notes move to the bottom.
 - **Delete:** click the bin. There is no undo.
 

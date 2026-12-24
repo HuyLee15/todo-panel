@@ -2,7 +2,7 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 // NoteStore keeps the notes in memory and mirrors every change to one JSON file.
-// A note is {text, done}; the newest note comes first.
+// A note is {text, done}. A new note goes first; after that the order is the user's.
 export class NoteStore {
     constructor(path = GLib.build_filenamev([GLib.get_user_data_dir(), 'todo-panel', 'notes.json'])) {
         this.path = path;
@@ -26,7 +26,8 @@ export class NoteStore {
         const notes = JSON.parse(new TextDecoder().decode(bytes));
         if (!Array.isArray(notes) || notes.some(n => typeof n?.text !== 'string'))
             throw new Error('not a list of notes');
-        this.notes = notes;
+        // A note written by hand may leave out done.
+        this.notes = notes.map(n => ({...n, done: Boolean(n.done)}));
     }
 
     // save writes a temporary file and renames it, so a crash never leaves half a list.
@@ -50,6 +51,12 @@ export class NoteStore {
 
     toggle(note) {
         note.done = !note.done;
+        this.save();
+    }
+
+    // reorder takes the same notes in their new order.
+    reorder(notes) {
+        this.notes = notes;
         this.save();
     }
 

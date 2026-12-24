@@ -1,6 +1,6 @@
 {
   "uuid": "todo-panel@huylee15.github.io",
   "name": "Todo Panel",
-  "description": "A small todo list in the top bar: add, edit, tick off and delete notes.",
+  "description": "A small todo list in the top bar: add, edit, reorder, tick off and delete notes.",
   "shell-version": ["46"]
 }

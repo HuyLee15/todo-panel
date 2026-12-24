@@ -1,4 +1,5 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
@@ -8,6 +9,11 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import {NoteStore} from './store.js';
+
+// While a note is dragged this close to the edge of the list, the list scrolls by this much every tick.
+const SCROLL_EDGE = 24;
+const SCROLL_STEP = 6;
+const SCROLL_TICK_MS = 16;
 
 // A pasted note may span lines; the entry and the list both show it as one paragraph.
 function cleanText(text) {
@@ -34,6 +40,8 @@ class TodoIndicator extends PanelMenu.Button {
         // The note being edited and its entry; both null when no edit is open.
         this._editing = null;
         this._editEntry = null;
+        // The drag in progress, see _startDrag; null when no note is held.
+        this._drag = null;
 
         const panelBox = new St.BoxLayout({y_align: Clutter.ActorAlign.CENTER});
         panelBox.add_child(new St.Icon({icon_name: 'checkbox-checked-symbolic', style_class: 'system-status-icon'}));
@@ -69,6 +77,8 @@ class TodoIndicator extends PanelMenu.Button {
         this.menu.actor.connect('key-focus-in', () => this._focusEntry());
         // Runs before the shell's own handler, which would close the whole menu on Escape.
         this.menu.actor.connect('captured-event', (_actor, event) => {
+            if (this._drag)
+                return this._onDragEvent(event);
             if (this._editing && event.type() === Clutter.EventType.KEY_PRESS &&
                 event.get_key_symbol() === Clutter.KEY_Escape) {
                 this._closeEdit();
@@ -80,8 +90,10 @@ class TodoIndicator extends PanelMenu.Button {
         this.menu.connect('open-state-changed', (_menu, open) => {
             if (open)
                 this._reload();
-            else
+            else {
+                this._endDrag(false);
                 this._change(null);
+            }
         });
 
         this._reload();
@@ -148,6 +160,107 @@ class TodoIndicator extends PanelMenu.Button {
         this._render();
     }
 
+    // _startDrag holds a row. The menu's modal grab delivers every later pointer event to _onDragEvent, even outside
+    // the menu, so no other grab is needed.
+    _startDrag(row, event) {
+        const rows = this._list.get_children();
+        const from = rows.indexOf(row);
+        // Open notes stay above done ones, so a note only moves among rows with the same state.
+        const group = rows.filter(r => r.note.done === row.note.done);
+        const below = rows[from + 1];
+        const rowSpace = below ? below.allocation.y1 - row.allocation.y1 : 0;
+        const [x, y] = event.get_coords();
+        this._drag = {
+            row,
+            startX: x,
+            startY: y,
+            y,
+            // moving turns true once the pointer passes the drag threshold; until then this is just a click.
+            moving: false,
+            // Distance from the top of the row to the pointer.
+            offset: this._listY(y) - row.allocation.y1,
+            first: rows.indexOf(group[0]),
+            // Middles of the other rows, as they would be laid out without the dragged one.
+            middles: group.filter(r => r !== row).map(r =>
+                (r.allocation.y1 + r.allocation.y2) / 2 - (rows.indexOf(r) > from ? rowSpace : 0)),
+            timer: 0,
+        };
+    }
+
+    _onDragEvent(event) {
+        const drag = this._drag;
+        switch (event.type()) {
+        case Clutter.EventType.MOTION: {
+            const [x, y] = event.get_coords();
+            drag.y = y;
+            const threshold = St.Settings.get().drag_threshold;
+            if (!drag.moving && Math.max(Math.abs(x - drag.startX), Math.abs(y - drag.startY)) > threshold) {
+                drag.moving = true;
+                drag.row.add_style_class_name('todo-panel-dragging');
+                drag.timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, SCROLL_TICK_MS, () => {
+                    this._scrollWhileDragging();
+                    return GLib.SOURCE_CONTINUE;
+                });
+            }
+            if (drag.moving)
+                this._placeDragged();
+            return Clutter.EVENT_STOP;
+        }
+        case Clutter.EventType.BUTTON_RELEASE:
+            this._endDrag(true);
+            return Clutter.EVENT_STOP;
+        case Clutter.EventType.KEY_PRESS:
+            if (event.get_key_symbol() === Clutter.KEY_Escape)
+                this._endDrag(false);
+            return Clutter.EVENT_STOP;
+        default:
+            return Clutter.EVENT_PROPAGATE;
+        }
+    }
+
+    _placeDragged() {
+        const {row, y, offset, first, middles} = this._drag;
+        const top = this._listY(y) - offset;
+        const index = first + middles.filter(middle => middle < top).length;
+        if (this._list.get_children().indexOf(row) !== index)
+            this._list.set_child_at_index(row, index);
+    }
+
+    _scrollWhileDragging() {
+        const [, top] = this._scroll.get_transformed_position();
+        const adjustment = this._scroll.vadjustment;
+        if (this._drag.y < top + SCROLL_EDGE)
+            adjustment.value -= SCROLL_STEP;
+        else if (this._drag.y > top + this._scroll.height - SCROLL_EDGE)
+            adjustment.value += SCROLL_STEP;
+        else
+            return;
+        this._placeDragged();
+    }
+
+    // _endDrag lets go of the held row and either keeps the new order or puts the row back.
+    _endDrag(keep) {
+        const drag = this._drag;
+        if (!drag)
+            return;
+        this._drag = null;
+        if (drag.timer)
+            GLib.source_remove(drag.timer);
+        if (!drag.moving)
+            return;
+        const notes = this._list.get_children().map(r => r.note);
+        if (keep)
+            this._change(() => this._store.reorder(notes));
+        else
+            this._render();
+    }
+
+    // _listY converts a stage position to one inside the list, whatever the list is scrolled to.
+    _listY(stageY) {
+        const [, , y] = this._list.transform_stage_point(0, stageY);
+        return y;
+    }
+
     _closeEdit() {
         this._editing = null;
         this._editEntry = null;
@@ -175,6 +288,24 @@ class TodoIndicator extends PanelMenu.Button {
 
     _noteRow(note) {
         const row = new St.BoxLayout({style_class: 'todo-panel-row', track_hover: true, reactive: true});
+        row.note = note;
+        // The buttons handle their own clicks; a press anywhere else on the row picks the note up.
+        row.connect('button-press-event', (_actor, event) => {
+            if (event.get_button() !== Clutter.BUTTON_PRIMARY)
+                return Clutter.EVENT_PROPAGATE;
+            // With an edit open the press only saves it: that redraws the list, so there is no row left to hold.
+            if (this._editing)
+                this._change(null);
+            else
+                this._startDrag(row, event);
+            return Clutter.EVENT_STOP;
+        });
+        row.add_child(new St.Icon({
+            icon_name: 'list-drag-handle-symbolic',
+            icon_size: 16,
+            style_class: 'todo-panel-handle',
+            y_align: Clutter.ActorAlign.CENTER,
+        }));
         row.add_child(iconButton(
             note.done ? 'checkbox-checked-symbolic' : 'checkbox-symbolic',
             note.done ? 'Mark as not done' : 'Mark as done',
